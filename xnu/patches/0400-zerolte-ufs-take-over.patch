@@ -1,0 +1,61 @@
+--- a/bsd/dev/herolte_ufs.c
++++ b/bsd/dev/herolte_ufs.c
+@@ -383,10 +383,58 @@
+ 	return error;
+ }
+ 
++/* UIC command registers and bits used by the zerolte takeover (UFSHCI 2.0). */
++#define Z_REG_UICCMD    0x90
++#define Z_REG_UCMDARG1  0x94
++#define Z_REG_UCMDARG2  0x98
++#define Z_REG_UCMDARG3  0x9c
++#define Z_HCS_UCRDY     (1u << 3)
++#define Z_IS_UCCS       (1u << 10)
++#define Z_DME_LINKSTARTUP 0x16
++
+ static int
+ ufs_take_over_host(void)
+ {
+ 	uint32_t hce = ufs_rd(REG_HCE), hcs = ufs_rd(REG_HCS);
++	/*
++	 * zerolte (Galaxy S6 Edge, Exynos 7420): S-Boot leaves HCE reading 0 while HCS still
++	 * reports a live link (DP, UTRLRDY). Boot-arg ufshce picks what to do about it:
++	 * 0 (default) go on without HCE, 1 write HCE=1 first, 2 write HCE=1 and run
++	 * DME_LINKSTARTUP.
++	 */
++	if (!(hce & 1) && (hcs & HCS_DP) && (hcs & HCS_UTRLRDY)) {
++		uint32_t mode = 0;
++		PE_parse_boot_argn("ufshce", &mode, sizeof(mode));
++		printf("HEROLTE UFS: HCE is 0 but the link looks live (hcs 0x%x), ufshce=%u\n", hcs, mode);
++		if (mode >= 1) {
++			ufs_wr(REG_HCE, 1);
++			for (int i = 0; i < 10000 && !(ufs_rd(REG_HCE) & 1); i++) {
++				delay(10);
++			}
++			printf("HEROLTE UFS: after HCE=1: hce 0x%x hcs 0x%x\n", ufs_rd(REG_HCE), ufs_rd(REG_HCS));
++		}
++		if (mode >= 2) {
++			for (int i = 0; i < 10000 && !(ufs_rd(REG_HCS) & Z_HCS_UCRDY); i++) {
++				delay(10);
++			}
++			ufs_wr(REG_IS, ufs_rd(REG_IS));
++			ufs_wr(Z_REG_UCMDARG1, 0);
++			ufs_wr(Z_REG_UCMDARG2, 0);
++			ufs_wr(Z_REG_UCMDARG3, 0);
++			ufs_wr(Z_REG_UICCMD, Z_DME_LINKSTARTUP);
++			for (int i = 0; i < 100000 && !(ufs_rd(REG_IS) & Z_IS_UCCS); i++) {
++				delay(10);
++			}
++			printf("HEROLTE UFS: link startup: is 0x%x result 0x%x hcs 0x%x\n", ufs_rd(REG_IS),
++			    ufs_rd(Z_REG_UCMDARG2), ufs_rd(REG_HCS));
++			ufs_wr(REG_IS, ufs_rd(REG_IS));
++		}
++		hce = ufs_rd(REG_HCE);
++		hcs = ufs_rd(REG_HCS);
++		if (mode == 0) {
++			hce |= 1;               /* trust the live link, do not insist on HCE */
++		}
++	}
+ 	if (!(hce & 1) || !(hcs & HCS_DP) || !(hcs & HCS_UTRLRDY)) {
+ 		printf("HEROLTE UFS: host not ready (hce 0x%x hcs 0x%x)\n", hce, hcs);
+ 		return ENXIO;
