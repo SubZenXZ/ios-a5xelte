@@ -1,9 +1,0 @@
---- a/bsd/dev/herolte_gpu.c
-+++ b/bsd/dev/herolte_gpu.c
-@@ -43,4 +43,4 @@
- #define HG_PMU_PA       0x105c0000u
--#define HG_PMU_G3D_CONF 0x4060u
--#define HG_PMU_G3D_STAT 0x4064u
-+#define HG_PMU_G3D_CONF 0x4100u
-+#define HG_PMU_G3D_STAT 0x4104u
- #define HG_PMU_G3D_AUX  0x6104u         /* second exynos-snapshot condition */
